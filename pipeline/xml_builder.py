@@ -3,6 +3,7 @@ from xml.dom import minidom
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from pipeline.probe import probe_video
+from pipeline.timeline import conform_timeline, frame_number, media_end_frame
 
 
 def _rate(parent, fps):
@@ -58,7 +59,8 @@ def _clip(parent, clip_id, name, file_ref, start, end, source_in, source_out, fp
 
 
 def generate_resolve_xml(segments, cam1_path, cam2_path, audio_path,
-                         sync_offset_seconds, output_path, timeline_fps=30.0):
+                         sync_offset_seconds, output_path, timeline_fps=30.0, *,
+                         camera_metadata=None):
     """Builds a DaVinci Resolve-compatible FCP XML 7 timeline.
 
     Frame-math conventions (verified against Resolve's importer):
@@ -75,14 +77,17 @@ def generate_resolve_xml(segments, cam1_path, cam2_path, audio_path,
     print("  ┌─ FCP XML 7 BUILDER")
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 
-    cam1_meta = probe_video(cam1_path)
-    cam2_meta = probe_video(cam2_path)
+    cam1_meta, cam2_meta = camera_metadata or (probe_video(cam1_path), probe_video(cam2_path))
+    segments = conform_timeline(segments, timeline_fps, sync_offset_seconds,
+                                cam1_meta["duration_seconds"], cam2_meta["duration_seconds"])
 
-    total_duration_frames = sum(int(round(seg["duration"] * timeline_fps)) for seg in segments)
+    last = segments[-1]
+    total_duration_frames = frame_number(last["start"] + last["duration"], timeline_fps)
     # <file> durations are given in timeline-fps units (what Resolve uses to
     # bound the source in timeline-time).
-    cam1_duration_frames = int(round(cam1_meta["duration_seconds"] * timeline_fps))
-    cam2_duration_frames = int(round(cam2_meta["duration_seconds"] * timeline_fps))
+    cam1_duration_frames = media_end_frame(cam1_meta["duration_seconds"], timeline_fps)
+    cam2_duration_frames = media_end_frame(cam2_meta["duration_seconds"], timeline_fps)
+    offset_frames = frame_number(sync_offset_seconds, timeline_fps)
     audio_duration_frames = total_duration_frames
 
     print(f"  │ timeline fps    : {timeline_fps}")
@@ -130,7 +135,6 @@ def generate_resolve_xml(segments, cam1_path, cam2_path, audio_path,
     audio_track = SubElement(audio_parent, "track")
 
     cam1_count = cam2_count = audio_count = 0
-    timeline_pos = 0
     files_added = set()
 
     print("  │")
@@ -138,17 +142,13 @@ def generate_resolve_xml(segments, cam1_path, cam2_path, audio_path,
     print("  │ ───┼────────┼────────┼─────┼────────────┼────────────┼──────────────")
 
     for index, segment in enumerate(segments):
-        segment_frames = int(round(segment["duration"] * timeline_fps))
-        timeline_start = timeline_pos
-        timeline_end = timeline_start + segment_frames
-
-        # All source positions derive from the frame-quantized timeline grid,
-        # never from float seconds — recomputing from floats drifts against
-        # the accumulated frame position and shifts sync by a frame or more.
+        timeline_start = frame_number(segment["start"], timeline_fps)
+        timeline_end = (frame_number(segments[index + 1]["start"], timeline_fps)
+                        if index + 1 < len(segments) else total_duration_frames)
         if segment["camera"] == 1:
             # The edit timeline IS camera-1 time, so source == timeline exactly.
             source_in = timeline_start
-            source_out = min(cam1_duration_frames, timeline_end)
+            source_out = timeline_end
             clip = _clip(track1, f"clip-cam1-{cam1_count}", os.path.basename(cam1_path), "file-1",
                          timeline_start, timeline_end, source_in, source_out, timeline_fps)
             cam1_count += 1
@@ -159,9 +159,8 @@ def generate_resolve_xml(segments, cam1_path, cam2_path, audio_path,
                 files_added.add("file-1")
             note = f"TL@{timeline_fps:.0f}fps"
         else:
-            offset_frames = int(round(sync_offset_seconds * timeline_fps))
-            source_in = max(0, timeline_start - offset_frames)
-            source_out = min(cam2_duration_frames, source_in + segment_frames)
+            source_in = timeline_start - offset_frames
+            source_out = timeline_end - offset_frames
             clip = _clip(track2, f"clip-cam2-{cam2_count}", os.path.basename(cam2_path), "file-2",
                          timeline_start, timeline_end, source_in, source_out, timeline_fps)
             cam2_count += 1
@@ -194,8 +193,6 @@ def generate_resolve_xml(segments, cam1_path, cam2_path, audio_path,
                           audio_duration_frames, timeline_fps, False,
                           element=audio_clip.find("file"))
             files_added.add("file-3")
-
-        timeline_pos = timeline_end
 
     xml_str = minidom.parseString(tostring(xmeml)).toprettyxml(indent="  ")
     final_xml = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'

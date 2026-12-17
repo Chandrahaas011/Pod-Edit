@@ -25,6 +25,7 @@ public sealed class WorkerEvent
     [JsonPropertyName("name")] public string? Name { get; init; }
     [JsonPropertyName("code")] public string? Code { get; init; }
     [JsonPropertyName("progress")] public double? Progress { get; init; }
+    [JsonPropertyName("manifest")] public string? Manifest { get; init; }
     [JsonPropertyName("outputs")] public Dictionary<string, object?>? Outputs { get; init; }
     [JsonPropertyName("camera")] public int? Camera { get; init; }
     [JsonPropertyName("width")] public int? Width { get; init; }

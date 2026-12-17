@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,17 +17,33 @@ public partial class MainWindow : Window
     private string? _cancelFile;
     private string? _timelinePath;
     private string? _previewPath;
+    private string? _outputPath;
     private bool _lightTheme;
     private bool _closeAfterWorker;
+    private bool _mappingNeedsReview;
     private readonly Stopwatch _elapsed = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     public MainWindow()
     {
         InitializeComponent();
+        ((FrameworkElement)Content).SizeChanged += (_, e) =>
+            MonitorPair.Height = Math.Clamp((e.NewSize.Height - 580) * .8, 85, 158);
         AllowDrop = true;
         DragOver += Window_DragOver;
         Drop += Window_Drop;
+        Camera1Box.TextChanged += (_, _) => {
+            Camera1Filename.Text = Path.GetFileName(Camera1Box.Text);
+            Camera1Info.Text = "";
+            _ = UpdateMonitorAsync(0, Camera1Box.Text);
+            InvalidateSourceEdit();
+        };
+        Camera2Box.TextChanged += (_, _) => {
+            Camera2Filename.Text = Path.GetFileName(Camera2Box.Text);
+            Camera2Info.Text = "";
+            _ = UpdateMonitorAsync(1, Camera2Box.Text);
+            InvalidateSourceEdit();
+        };
         _timer.Tick += (_, _) => UpdateTiming();
         if (FindProjectRoot() is { } root && UiStateStore.Load(root) is { } state) {
             Camera1Box.Text = state.Camera1;
@@ -38,13 +55,50 @@ public partial class MainWindow : Window
                 if (string.Equals(item.Content?.ToString(), state.EditorialProfile,
                                   StringComparison.OrdinalIgnoreCase))
                     ProfileBox.SelectedItem = item;
-            StatusText.Text = "Previous job settings restored";
+            StatusText.Text = "Ready to edit";
+        } else if (FindProjectRoot() is { } checkout) {
+            var auditRoot = Path.Combine(checkout.FullName, "results", "export_validation");
+            var sample = Path.Combine(auditRoot, "warm_25min", "run_manifest.json");
+            if (File.Exists(sample)) {
+                try {
+                    OpenSavedEdit(sample);
+                    var reviewFolder = Path.Combine(auditRoot, "review_conference");
+                    var evidence = Path.Combine(reviewFolder, "review_audit.json");
+                    if (File.Exists(evidence)) {
+                        using var audit = JsonDocument.Parse(File.ReadAllText(evidence));
+                        var reviewed = audit.RootElement;
+                        if (reviewed.GetProperty("applied").GetArrayLength() == 0 &&
+                            string.Equals(reviewed.GetProperty("provenance").GetProperty("source_manifest").GetString(),
+                                          sample, StringComparison.OrdinalIgnoreCase)) {
+                            var movie = Path.Combine(reviewFolder, "reviewed_preview.mp4");
+                            if (File.Exists(movie)) {
+                                _previewPath = movie;
+                                PlayPreviewButton.IsEnabled = true;
+                                PlayPreviewButton.ToolTip = "Play the reviewed first minute of this sample edit";
+                            }
+                        }
+                    }
+                    OutputBox.Text = Path.Combine(checkout.FullName, "results", $"edit-{DateTime.Now:yyyyMMdd-HHmmss}");
+                    StatusText.Text = "Sample edit · original podcast recordings";
+                } catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException) {
+                    StatusText.Text = "Ready";
+                }
+            }
         }
     }
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase) {
         ".mp4", ".mov", ".mkv", ".avi", ".mxf"
     };
+
+    private void InvalidateSourceEdit()
+    {
+        if (_shots.Length == 0) return;
+        ClearSequence();
+        Progress.Value = 0;
+        StatusText.Text = "Sources changed · check setup";
+        TimingText.Text = "";
+    }
 
     private static string? PickVideo()
     {
@@ -72,19 +126,23 @@ public partial class MainWindow : Window
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop)
+        e.Effects = EditableSetup.IsEnabled && e.Data.GetDataPresent(DataFormats.FileDrop)
             ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        if (!EditableSetup.IsEnabled || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
         var videos = files.Where(path => File.Exists(path) && VideoExtensions.Contains(Path.GetExtension(path)))
                           .Take(2).ToArray();
         if (videos.Length > 0) Camera1Box.Text = videos[0];
         if (videos.Length > 1) Camera2Box.Text = videos[1];
-        StatusText.Text = videos.Length == 2 ? "Two cameras ready" : "Drop one more camera file";
+        StatusText.Text = videos.Length switch {
+            0 => "Drop a supported video file",
+            1 => "Camera 1 selected",
+            _ => "Two cameras ready"
+        };
     }
 
     private async void Preflight_Click(object sender, RoutedEventArgs e) => await RunAsync(preflightOnly: true);
@@ -92,8 +150,8 @@ public partial class MainWindow : Window
 
     private void OpenOutput_Click(object sender, RoutedEventArgs e)
     {
-        if (!Directory.Exists(OutputBox.Text)) return;
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Path.GetFullPath(OutputBox.Text)}\"") {
+        if (!Directory.Exists(_outputPath)) return;
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_outputPath}\"") {
             UseShellExecute = true
         });
     }
@@ -101,15 +159,22 @@ public partial class MainWindow : Window
     private void ShowTimeline_Click(object sender, RoutedEventArgs e) => ShowInExplorer(_timelinePath);
     private void PlayPreview_Click(object sender, RoutedEventArgs e) => OpenFile(_previewPath);
 
-    private void Theme_Click(object sender, RoutedEventArgs e)
+    private void Theme_Click(object sender, RoutedEventArgs e) => SetLightTheme(!_lightTheme);
+
+    internal void SetLightTheme(bool isLight)
     {
-        _lightTheme = !_lightTheme;
-        SetBrush("WindowBrush", _lightTheme ? "#F5F7FA" : "#0D1118");
-        SetBrush("ForegroundBrush", _lightTheme ? "#17202A" : "#EDF5FF");
-        SetBrush("MutedBrush", _lightTheme ? "#526577" : "#9CB0C7");
-        SetBrush("PanelBrush", _lightTheme ? "#E5EBF2" : "#171C26");
-        SetBrush("LogBrush", _lightTheme ? "#FFFFFF" : "#0A0E14");
-        SetBrush("LogForegroundBrush", _lightTheme ? "#12344D" : "#BFE6FF");
+        _lightTheme = isLight;
+        SetBrush("WindowBrush", isLight ? "#EBF1F2" : "#0B1013");
+        SetBrush("PanelBrush", isLight ? "#FFFFFF" : "#141C20");
+        SetBrush("FieldBrush", isLight ? "#FFFFFF" : "#0D1418");
+        SetBrush("StrokeBrush", isLight ? "#B0C2C6" : "#304047");
+        SetBrush("HoverBrush", isLight ? "#E3EFF0" : "#26383D");
+        SetBrush("AccentBrush", isLight ? "#895000" : "#FFC367");
+        SetBrush("AccentTextBrush", isLight ? "#FFFFFF" : "#281B09");
+        SetBrush("ForegroundBrush", isLight ? "#24222F" : "#F1F6F6");
+        SetBrush("MutedBrush", isLight ? "#5B586D" : "#A4B9C0");
+        SetBrush("LogBrush", isLight ? "#F1F6F1" : "#0D1418");
+        SetBrush("LogForegroundBrush", isLight ? "#274438" : "#DADBE8");
         ThemeButton.Content = _lightTheme ? "Dark theme" : "Light theme";
     }
 
@@ -179,18 +244,76 @@ public partial class MainWindow : Window
             error = "Choose an output folder."; return false;
         }
         if (!double.TryParse(MinutesBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture,
-                             out var minutes) || minutes <= 0) {
+                             out var minutes) || minutes <= 0 || !double.IsFinite(minutes * 60)) {
             error = "Minutes must be a positive number."; return false;
         }
-        var profile = ((ComboBoxItem)ProfileBox.SelectedItem).Content.ToString() ?? "balanced";
+        string output;
+        try {
+            output = Path.GetFullPath(OutputBox.Text);
+        }
+        catch (ArgumentException) {
+            error = "Choose a valid output folder path."; return false;
+        }
+        if (File.Exists(output)) {
+            error = "The output path points to a file. Choose a folder."; return false;
+        }
+        var profile = (ProfileBox.SelectedItem as ComboBoxItem)?.Content?.ToString()?.ToLowerInvariant()
+                      ?? "balanced";
         job = new WorkerJob(1, Guid.NewGuid().ToString(), Path.GetFullPath(Camera1Box.Text),
-            Path.GetFullPath(Camera2Box.Text), Path.GetFullPath(OutputBox.Text),
+            Path.GetFullPath(Camera2Box.Text), output,
             new JobOptions(minutes * 60, profile, Offline: true,
                            NoPreview: PreviewCheckBox.IsChecked != true));
         return true;
     }
 
-    private async Task RunAsync(bool preflightOnly)
+    internal async Task ExerciseWorkerAsync(WorkerJob fixture)
+    {
+        Camera1Box.Text = fixture.Camera1;
+        Camera2Box.Text = fixture.Camera2;
+        OutputBox.Text = fixture.Output;
+        PreviewCheckBox.IsChecked = !fixture.Options.NoPreview;
+        MinutesBox.Text = "NaN";
+        if (TryCreateJob(out _, out _))
+            throw new InvalidOperationException("A non-finite duration was accepted.");
+        MinutesBox.Text = (fixture.Options.MaxDuration / 60).ToString("R", CultureInfo.InvariantCulture);
+        OutputBox.Text = fixture.Camera1;
+        if (TryCreateJob(out _, out _))
+            throw new InvalidOperationException("An existing file was accepted as an output folder.");
+        OutputBox.Text = fixture.Output;
+        await RunAsync(preflightOnly: true, saveSettings: false);
+        if (StatusText.Text != "Setup check passed")
+            throw new InvalidOperationException($"Desktop preflight failed: {StatusText.Text}\n{LogBox.Text}");
+        await RunAsync(preflightOnly: false, saveSettings: false);
+        if (!ShowTimelineButton.IsEnabled || !OpenOutputButton.IsEnabled
+                || (!fixture.Options.NoPreview && !PlayPreviewButton.IsEnabled))
+            throw new InvalidOperationException($"Desktop results were unavailable: {StatusText.Text}\n{LogBox.Text}");
+        if (!LogBox.Text.Contains("╔") || LogBox.Text.Contains("â•"))
+            throw new InvalidOperationException("Desktop processing logs did not round-trip as UTF-8.");
+        if (CutList.Items.Count > 1) {
+            NextShot.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (CutList.SelectedIndex != 1) throw new InvalidOperationException("Next shot failed");
+            PreviousShot.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (CutList.SelectedIndex != 0) throw new InvalidOperationException("Previous shot failed");
+            NextShot.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        await _seekTask;
+        if (Monitor1.Source is null || Monitor2.Source is null || CutList.Items.Count == 0 ||
+            TrackA.ColumnDefinitions.Count != CutList.Items.Count ||
+            (fixture.Options.NoPreview == false && CutList.Items.Count > 1 && !ReviewButton.IsEnabled))
+            throw new InvalidOperationException("Source monitors, shot list or cut reel unavailable.");
+        DisplayLog(true);
+        if (!LogBox.IsVisible && LogBox.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Processing log could not be opened.");
+        DisplayLog(false);
+        var shotCount = CutList.Items.Count;
+        OpenSavedEdit(Path.Combine(fixture.Output, "run_manifest.json"));
+        CutList.SelectedIndex = Math.Min(1, shotCount - 1);
+        await _seekTask;
+        if (CutList.Items.Count != shotCount || Monitor1.Source is null || Monitor2.Source is null)
+            throw new InvalidOperationException("Saved edit failed to restore its shots or synchronized monitors.");
+    }
+
+    private async Task RunAsync(bool preflightOnly, bool saveSettings = true)
     {
         if (_worker is not null) return;
         if (!TryCreateJob(out var job, out var error)) {
@@ -210,19 +333,20 @@ public partial class MainWindow : Window
                             MessageBoxButton.OK, MessageBoxImage.Error); return;
         }
 
-        UiStateStore.Save(root, new UiState(
-            Camera1Box.Text, Camera2Box.Text, OutputBox.Text, MinutesBox.Text,
-            ((ComboBoxItem)ProfileBox.SelectedItem).Content.ToString() ?? "balanced",
-            PreviewCheckBox.IsChecked == true));
-
-        Directory.CreateDirectory(job!.Output);
-        var control = Path.Combine(job.Output, ".podedit-control");
-        Directory.CreateDirectory(control);
+        var control = Path.Combine(job!.Output, ".podedit-control");
         var jobFile = Path.Combine(control, $"{job.JobId}.job.json");
         var eventsFile = Path.Combine(control, $"{job.JobId}.events.jsonl");
+        try {
+            Directory.CreateDirectory(control);
+            File.WriteAllText(jobFile, JsonSerializer.Serialize(job,
+                new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) {
+            MessageBox.Show(this, $"Could not prepare the output folder.\n{ex.Message}",
+                            "PodEdit", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         _cancelFile = Path.Combine(control, $"{job.JobId}.cancel");
-        File.WriteAllText(jobFile, JsonSerializer.Serialize(job, new JsonSerializerOptions { WriteIndented = true }));
-        if (File.Exists(_cancelFile)) File.Delete(_cancelFile);
 
         var arguments = packaged
             ? $"--job \"{jobFile}\" --events \"{eventsFile}\""
@@ -231,8 +355,12 @@ public partial class MainWindow : Window
         else arguments += $" --cancel-file \"{_cancelFile}\"";
         var start = new ProcessStartInfo(packaged ? packagedWorker : python, arguments) {
             WorkingDirectory = root.FullName, UseShellExecute = false,
-            CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
+        start.Environment["PYTHONUTF8"] = "1";
+        if (LocalFfmpegDirectory() is { } bin)
+            start.Environment["PATH"] = bin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
 
         SetRunning(true, preflightOnly ? "Checking setup…" : "Starting worker…");
         _elapsed.Restart();
@@ -242,7 +370,22 @@ public partial class MainWindow : Window
         PlayPreviewButton.IsEnabled = false;
         _timelinePath = null;
         _previewPath = null;
+        _outputPath = null;
+        _mappingNeedsReview = false;
+        ClearSequence();
+        DisplayLog(true);
+        Progress.Value = 0;
         LogBox.Clear();
+        if (saveSettings) {
+            try {
+                UiStateStore.Save(root, new UiState(
+                    Camera1Box.Text, Camera2Box.Text, OutputBox.Text, MinutesBox.Text,
+                    job.Options.EditorialProfile, PreviewCheckBox.IsChecked == true));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                LogBox.AppendText($"Could not save recent job settings: {ex.Message}{Environment.NewLine}");
+            }
+        }
         try {
             _worker = Process.Start(start) ?? throw new InvalidOperationException("Worker did not start.");
             CancelButton.IsEnabled = !preflightOnly;
@@ -253,12 +396,14 @@ public partial class MainWindow : Window
             await Task.WhenAll(stdout, stderr, events);
             StatusText.Text = _worker.ExitCode switch {
                 0 when preflightOnly => "Setup check passed",
+                0 when _mappingNeedsReview => "Edit completed — review camera assignments",
                 0 => "Edit completed",
                 130 => "Cancelled — completed checkpoints are reusable",
                 2 => "Setup check failed",
                 _ => $"Worker failed (exit {_worker.ExitCode})"
             };
             OpenOutputButton.IsEnabled = _worker.ExitCode == 0 && !preflightOnly;
+            if (OpenOutputButton.IsEnabled) _outputPath = job.Output;
         }
         catch (Exception ex) {
             StatusText.Text = "Worker could not run";
@@ -346,6 +491,8 @@ public partial class MainWindow : Window
         if (item.Type == "stage_started") StatusText.Text = item.Name ?? "Processing…";
         if (item.Type is "job_rejected" or "job_warning")
             LogBox.AppendText($"[{item.Code}] {item.Message}{Environment.NewLine}");
+        if (item.Type == "job_warning" && item.Code == "VISUAL_MAPPING_UNVERIFIED")
+            _mappingNeedsReview = true;
         if (item.Type == "source_inspected" && item.Camera is { } camera) {
             var summary = $"{item.Width}×{item.Height} · {item.Fps:0.###} fps · " +
                           $"{item.DurationSeconds / 60:0.0} min";
@@ -358,6 +505,9 @@ public partial class MainWindow : Window
             _previewPath = ArtifactPath(item, "preview");
             ShowTimelineButton.IsEnabled = File.Exists(_timelinePath);
             PlayPreviewButton.IsEnabled = File.Exists(_previewPath);
+            _reviewPath = ArtifactPath(item, "switch_review");
+            ReviewButton.IsEnabled = File.Exists(_reviewPath);
+            ShowSequence(ArtifactPath(item, "segments"), item.Manifest);
         }
     }
 
@@ -387,6 +537,9 @@ public partial class MainWindow : Window
         StatusText.Text = status;
         StartButton.IsEnabled = !running;
         PreflightButton.IsEnabled = !running;
+        EditableSetup.IsEnabled = !running;
+        SwapButton.IsEnabled = !running;
+        OpenEditButton.IsEnabled = !running;
         CancelButton.IsEnabled = running && _worker is not null;
         if (!running && Progress.Value < 1) Progress.Value = 0;
     }

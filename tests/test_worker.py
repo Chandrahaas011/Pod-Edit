@@ -6,11 +6,34 @@ import sys
 from unittest.mock import patch
 
 from pipeline.job_contract import JobSpec
-from worker import _engine_command, run_preflight_job, run_worker
+from worker import _emit_result_artifacts, _engine_command, run_preflight_job, run_worker
 from pipeline.preflight import PreflightIssue
 
 
 class WorkerTests(unittest.TestCase):
+    def test_unverified_hybrid_mapping_warns_and_keeps_result_links(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            timeline = output / "timeline.xml"
+            timeline.touch()
+            manifest = {
+                "configuration": {"mode": "hybrid"},
+                "speaker_to_camera": {"A": 1, "B": 2},
+                "mapping_diagnostics": {"accepted": False},
+                "outputs": {"xml": str(timeline)},
+            }
+            (output / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            spec = JobSpec.from_dict({
+                "schema_version": 1, "camera1": "one.mp4", "camera2": "two.mp4",
+                "output": str(output),
+            })
+            with patch("worker.JsonlEventWriter") as writer:
+                _emit_result_artifacts(writer.return_value, spec)
+                records = [call.args[0] for call in writer.return_value.write.call_args_list]
+        self.assertEqual([record["type"] for record in records],
+                         ["job_warning", "artifacts_available"])
+        self.assertEqual(records[0]["code"], "VISUAL_MAPPING_UNVERIFIED")
+
     def test_development_engine_command_uses_current_python_and_explicit_script(self):
         command = _engine_command(Path("fixture_engine.py"))
         self.assertEqual(command, [sys.executable, "fixture_engine.py"])

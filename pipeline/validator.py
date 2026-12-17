@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import xml.etree.ElementTree as ET
 
@@ -17,6 +18,9 @@ def validate_segments(segments: list, total_duration: float, tolerance: float = 
     except (TypeError, ValueError, OverflowError):
         return {"valid": False, "errors": ["total duration must be a finite number"],
                 "duration": cursor, "segments": len(segments)}
+    if not math.isfinite(expected_duration):
+        return {"valid": False, "errors": ["total duration must be a finite number"],
+                "duration": cursor, "segments": len(segments)}
     for index, segment in enumerate(segments):
         if not isinstance(segment, dict):
             errors.append(f"segment {index} must be an object")
@@ -26,6 +30,9 @@ def validate_segments(segments: list, total_duration: float, tolerance: float = 
             duration = float(segment.get("duration", 0))
         except (TypeError, ValueError, OverflowError):
             errors.append(f"segment {index} has non-numeric start or duration")
+            continue
+        if not math.isfinite(start) or not math.isfinite(duration):
+            errors.append(f"segment {index} has non-finite start or duration")
             continue
         camera = segment.get("camera")
         if abs(start - cursor) > tolerance:

@@ -97,6 +97,7 @@ def _main():
     from pipeline.reactions import add_reaction_cutaways
     from pipeline.review import build_cut_report, write_cut_report
     from pipeline.stage_services import extract_source_audio, probe_sources, resolve_sync
+    from pipeline.timeline import conform_timeline, frame_number
     from pipeline.validator import validate_segments, validate_xml
     from pipeline.visual_verifier import resolve_mapping_visual
     from pipeline.xml_builder import generate_resolve_xml
@@ -104,7 +105,8 @@ def _main():
     # ── Stage 1: Probe ──────────────────────────────────────────────
     stage_banner(1, total_stages, "PROBING SOURCE VIDEOS")
     t0 = time.time()
-    for label, meta in zip(("camera 1", "camera 2"), probe_sources(request)):
+    camera_metadata = probe_sources(request)
+    for label, meta in zip(("camera 1", "camera 2"), camera_metadata):
         print(f"  {label}: {meta['width']}x{meta['height']} @ {meta['fps']:.3f} fps, "
               f"{meta['frames']} frames, {meta['duration_seconds'] / 60:.1f} min")
     stage_times["probe"] = time.time() - t0
@@ -264,6 +266,11 @@ def _main():
     segment_validation = validate_segments(segments, total_duration)
     if not segment_validation["valid"]:
         raise RuntimeError("Invalid segment timeline: " + "; ".join(segment_validation["errors"]))
+    segments = conform_timeline(segments, args.timeline_fps, sync_offset,
+                                camera_metadata[0]["duration_seconds"],
+                                camera_metadata[1]["duration_seconds"])
+    total_duration = segments[-1]["start"] + segments[-1]["duration"]
+    segment_validation = validate_segments(segments, total_duration)
     with open(segments_path, "w", encoding="utf-8") as f:
         json.dump(segments, f, indent=2)
     print(f"\n  Segments saved -> {segments_path}\n")
@@ -278,7 +285,7 @@ def _main():
     print(f"  Cut report -> {cut_report_csv_path}\n")
 
     generate_resolve_xml(segments, args.cam1, args.cam2, cam1_audio_path, sync_offset,
-                         xml_path, timeline_fps=args.timeline_fps)
+                         xml_path, timeline_fps=args.timeline_fps, camera_metadata=camera_metadata)
     xml_validation = validate_xml(xml_path)
     if not xml_validation["valid"]:
         raise RuntimeError("Invalid XML export: " + "; ".join(xml_validation["errors"]))
@@ -287,19 +294,22 @@ def _main():
     stage_times["segments+xml"] = time.time() - t0
 
     # ── Stage 7: Preview render ─────────────────────────────────────
+    rendered_previews = {}
     if not args.no_preview:
         ensure_not_cancelled("before preview rendering")
         stage_banner(7, total_stages, "PREVIEW RENDER (ground-truth sync check)")
         t0 = time.time()
-        render_preview(segments, args.cam1, args.cam2, cam1_audio_path, sync_offset,
-                       preview_path, window_start=args.preview_start)
-        render_switch_review(segments, args.cam1, args.cam2, cam1_audio_path, sync_offset,
-                             switch_review_path)
+        export_offset = frame_number(sync_offset, args.timeline_fps) / args.timeline_fps
+        rendered_previews["preview"] = render_preview(
+            segments, args.cam1, args.cam2, cam1_audio_path, export_offset,
+            preview_path, window_start=args.preview_start)
+        rendered_previews["switch_review"] = render_switch_review(
+            segments, args.cam1, args.cam2, cam1_audio_path, export_offset, switch_review_path)
         priority_cut_numbers = [cut["cut_number"] for cut in cut_report["cuts"]
                                 if cut["review_priority"] == "high"]
         if priority_cut_numbers:
-            render_switch_review(
-                segments, args.cam1, args.cam2, cam1_audio_path, sync_offset,
+            rendered_previews["priority_review"] = render_switch_review(
+                segments, args.cam1, args.cam2, cam1_audio_path, export_offset,
                 priority_review_path, radius_seconds=5.0,
                 cut_numbers=priority_cut_numbers)
         elif os.path.exists(priority_review_path):
@@ -332,6 +342,7 @@ def _main():
         duration_seconds=total_duration,
         segments=segments,
         camera_screen_time_seconds=cam_time,
+        rendered_previews=rendered_previews,
     )
     manifest_path = str(paths.manifest)
     atomic_write_json(manifest_path, manifest)
@@ -348,11 +359,11 @@ def _main():
     print(f"  Camera 2 : {cam_time[2] / total_duration * 100:5.1f}% screen time")
     print(f"\n  Timeline XML : {xml_path}")
     print(f"  Run manifest : {manifest_path}")
-    if not args.no_preview and os.path.exists(preview_path):
+    if rendered_previews.get("preview"):
         print(f"  Preview MP4  : {preview_path}  <- watch this first")
-    if not args.no_preview and os.path.exists(switch_review_path):
+    if rendered_previews.get("switch_review"):
         print(f"  Switch review: {switch_review_path}  <- every cut in one reel")
-    if not args.no_preview and os.path.exists(priority_review_path):
+    if rendered_previews.get("priority_review"):
         print(f"  Priority review: {priority_review_path}  <- inspect flagged cuts first")
     print("\n  Next: check the preview's lip-sync, then import the XML into")
     print("  DaVinci Resolve (File > Import > Timeline).")

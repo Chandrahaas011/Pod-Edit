@@ -17,11 +17,15 @@ class ReleaseQaTests(unittest.TestCase):
             (root / "nested" / "two.bin").write_bytes(b"4567")
             self.assertEqual(_tree_size(root), 7)
 
+    @unittest.skipUnless((ROOT / "results" / "variable_speaker_25min" / "podedit_timeline.xml").is_file(),
+                         "Requires the local reference edit")
     def test_canonical_xml_validator_reports_locked_frame_count(self):
         result = validate_xml("results/variable_speaker_25min/podedit_timeline.xml")
         self.assertTrue(result["valid"], result["errors"])
         self.assertEqual(result["duration_frames"], 45000)
 
+    @unittest.skipUnless((ROOT / "results" / "variable_speaker_25min" / "reproducibility_fingerprint.json").is_file(),
+                         "Requires the local reference edit")
     def test_canonical_fingerprint_matches_current_artifacts(self):
         canonical = ROOT / "results" / "variable_speaker_25min"
         baseline = json.loads(

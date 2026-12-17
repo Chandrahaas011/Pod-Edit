@@ -297,8 +297,7 @@ def resolve_mapping_visual(turns, cam1_path, cam2_path, sync_offset_seconds):
               f"Falling back to speech-dominance heuristic. [{diagnostics['elapsed_seconds']:.1f}s]")
         return None, diagnostics
     if not camera_votes_consistent:
-        print(f"  â””â”€ NOT CONFIDENT: both cameras vote for the same speaker. "
-              f"A valid two-close-up mapping requires complementary camera owners. "
+        print(f"  └─ NOT CONFIDENT: no pair of complementary camera votes. "
               f"Falling back to speech dominance. [{diagnostics['elapsed_seconds']:.1f}s]")
         return None, diagnostics
     if margin < MIN_MARGIN:

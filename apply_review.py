@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import os
 from datetime import datetime, timezone
 
@@ -69,14 +70,16 @@ def main():
 
     media_requested = args.xml_output or args.preview_output
     args.timeline_fps = 30.0 if args.timeline_fps is None else args.timeline_fps
-    if args.timeline_fps <= 0:
-        parser.error("--timeline-fps must be greater than zero")
+    if not math.isfinite(args.timeline_fps) or args.timeline_fps <= 0:
+        parser.error("--timeline-fps must be finite and positive")
     if media_requested:
         missing = [name for name in ("cam1", "cam2", "audio", "sync_offset")
                    if getattr(args, name) is None]
         if missing:
             parser.error("XML/preview export requires: " + ", ".join(f"--{name.replace('_', '-')}"
                                                                        for name in missing))
+        if not math.isfinite(args.sync_offset):
+            parser.error("--sync-offset must be finite")
         for label, path in (("--cam1", args.cam1), ("--cam2", args.cam2), ("--audio", args.audio)):
             if not os.path.isfile(path):
                 parser.error(f"{label} does not exist: {path}")
@@ -86,6 +89,17 @@ def main():
         review_rows = list(csv.DictReader(handle))
     total_duration = max(segment["start"] + segment["duration"] for segment in segments)
     corrected, audit = apply_cut_reviews(segments, review_rows, total_duration)
+    if media_requested:
+        from pipeline.probe import probe_video
+        from pipeline.timeline import conform_timeline, frame_number
+        from pipeline.validator import validate_segments
+        camera_metadata = (probe_video(args.cam1), probe_video(args.cam2))
+        corrected = conform_timeline(corrected, args.timeline_fps, args.sync_offset,
+                                     camera_metadata[0]["duration_seconds"],
+                                     camera_metadata[1]["duration_seconds"])
+        end = corrected[-1]["start"] + corrected[-1]["duration"]
+        audit["validation"] = validate_segments(corrected, end)
+        export_offset = frame_number(args.sync_offset, args.timeline_fps) / args.timeline_fps
     atomic_write_json(args.output, corrected)
     audit["created_utc"] = datetime.now(timezone.utc).isoformat()
     audit["provenance"] = {
@@ -99,7 +113,8 @@ def main():
         from pipeline.xml_builder import generate_resolve_xml
         os.makedirs(os.path.dirname(os.path.abspath(args.xml_output)), exist_ok=True)
         generate_resolve_xml(corrected, args.cam1, args.cam2, args.audio, args.sync_offset,
-                             args.xml_output, timeline_fps=args.timeline_fps)
+                             args.xml_output, timeline_fps=args.timeline_fps,
+                             camera_metadata=camera_metadata)
         xml_validation = validate_xml(args.xml_output)
         if not xml_validation["valid"]:
             raise RuntimeError("Reviewed XML validation failed: "
@@ -110,7 +125,7 @@ def main():
         from pipeline.preview import render_preview
         os.makedirs(os.path.dirname(os.path.abspath(args.preview_output)), exist_ok=True)
         rendered = render_preview(corrected, args.cam1, args.cam2, args.audio,
-                                  args.sync_offset, args.preview_output)
+                                  export_offset, args.preview_output)
         if rendered is None:
             raise RuntimeError("Reviewed preview render failed")
         audit["outputs"]["preview"] = os.path.abspath(rendered)

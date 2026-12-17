@@ -109,6 +109,17 @@ def _emit_result_artifacts(writer: JsonlEventWriter, spec: JobSpec) -> None:
                            message="Run completed but artifacts were not announced: "
                                    + "; ".join(invalid)))
         return
+    configuration = manifest.get("configuration", {})
+    mapping = manifest.get("speaker_to_camera", {})
+    diagnostics = manifest.get("mapping_diagnostics", {})
+    if (isinstance(configuration, dict) and configuration.get("mode") == "hybrid"
+            and isinstance(mapping, dict) and len(mapping) > 1
+            and isinstance(diagnostics, dict) and diagnostics.get("accepted") is not True):
+        writer.write(event(
+            "job_warning", spec.job_id, code="VISUAL_MAPPING_UNVERIFIED",
+            message="Speaker-to-camera assignment needs review. Check the selected angles "
+                    "before using the timeline.",
+        ))
     writer.write(event("artifacts_available", spec.job_id,
                        manifest=str(manifest_path.resolve()), outputs=outputs))
 

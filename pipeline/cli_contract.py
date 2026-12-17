@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import os
 
 
@@ -61,10 +62,12 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--cam1 and --cam2 must be different files")
     if args.num_speakers != 2:
         parser.error("this release supports exactly two speakers/cameras")
-    if args.max_duration <= 0:
-        parser.error("--max-duration must be positive")
-    if args.timeline_fps <= 0:
-        parser.error("--timeline-fps must be positive")
+    if not math.isfinite(args.max_duration) or args.max_duration <= 0:
+        parser.error("--max-duration must be finite and positive")
+    if not math.isfinite(args.timeline_fps) or args.timeline_fps <= 0:
+        parser.error("--timeline-fps must be finite and positive")
+    if args.sync_offset is not None and not math.isfinite(args.sync_offset):
+        parser.error("--sync-offset must be finite")
     if args.max_primary_shot < 20:
         parser.error("--max-primary-shot must be at least 20 seconds")
     if (args.diarization_window <= args.diarization_overlap

@@ -1,93 +1,259 @@
 <Window x:Class="PodEdit.Desktop.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="PodEdit" Width="1040" Height="720" MinWidth="820" MinHeight="600"
+        Title="PodEdit" Width="1210" Height="840" MinWidth="900" MinHeight="655"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
         Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource ForegroundBrush}">
-  <Grid Margin="24">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="*" />
-      <RowDefinition Height="Auto" />
-    </Grid.RowDefinitions>
+  <Border Background="{DynamicResource WindowBrush}">
+    <Grid Margin="16,13,16,16">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
 
-    <StackPanel>
-      <TextBlock Text="PodEdit" FontSize="32" FontWeight="SemiBold" />
-      <TextBlock Text="Offline neural multicamera podcast editor" Foreground="{DynamicResource MutedBrush}" />
-    </StackPanel>
-
-    <Grid Grid.Row="1" Margin="0,22,0,0">
-      <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-      <StackPanel>
-        <TextBlock Text="Camera 1 · master audio" Margin="0,0,0,5" />
-        <TextBox x:Name="Camera1Box" Height="34" Padding="8" AutomationProperties.Name="Camera 1 video path" />
-        <TextBlock x:Name="Camera1Info" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
-      </StackPanel>
-      <Button Grid.Column="1" Content="Browse…" Click="BrowseCamera1_Click" VerticalAlignment="Bottom" />
-    </Grid>
-
-    <Grid Grid.Row="2" Margin="0,12,0,0">
-      <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-      <StackPanel>
-        <TextBlock Text="Camera 2" Margin="0,0,0,5" />
-        <TextBox x:Name="Camera2Box" Height="34" Padding="8" AutomationProperties.Name="Camera 2 video path" />
-        <TextBlock x:Name="Camera2Info" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
-      </StackPanel>
-      <Button Grid.Column="1" Content="Browse…" Click="BrowseCamera2_Click" VerticalAlignment="Bottom" />
-    </Grid>
-
-    <Grid Grid.Row="3" Margin="0,12,0,16">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="150" /><ColumnDefinition Width="170" />
-      </Grid.ColumnDefinitions>
-      <StackPanel Margin="0,0,12,0">
-        <TextBlock Text="Output folder" Margin="0,0,0,5" />
-        <TextBox x:Name="OutputBox" Height="34" Padding="8" AutomationProperties.Name="Output folder path" />
-      </StackPanel>
-      <Button Grid.Column="1" Content="Browse…" Click="BrowseOutput_Click" VerticalAlignment="Bottom" />
-      <StackPanel Grid.Column="2" Margin="8,0,12,0">
-        <TextBlock Text="Minutes" Margin="0,0,0,5" />
-        <TextBox x:Name="MinutesBox" Text="25" Height="34" Padding="8" AutomationProperties.Name="Episode duration in minutes" />
-      </StackPanel>
-      <StackPanel Grid.Column="3">
-        <TextBlock Text="Editorial profile" Margin="0,0,0,5" />
-        <ComboBox x:Name="ProfileBox" SelectedIndex="1" Height="34">
-          <ComboBoxItem Content="conservative" /><ComboBoxItem Content="balanced" />
-          <ComboBoxItem Content="responsive" />
-        </ComboBox>
-        <CheckBox x:Name="PreviewCheckBox" Content="Render preview and cut review"
-                  IsChecked="False" Margin="0,8,0,0"
-                  ToolTip="Optional: review media takes additional processing time and disk space." />
-      </StackPanel>
-    </Grid>
-
-    <Border Grid.Row="4" Background="{StaticResource PanelBrush}" CornerRadius="8" Padding="14">
-      <Grid>
-        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-        <StackPanel>
-          <DockPanel>
-            <TextBlock x:Name="StatusText" Text="Ready" FontWeight="SemiBold" />
-            <TextBlock x:Name="TimingText" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Right" />
-          </DockPanel>
-          <ProgressBar x:Name="Progress" Height="7" Margin="0,9,0,12" Minimum="0" Maximum="1" />
+      <DockPanel Margin="0,0,0,13">
+        <Button x:Name="ThemeButton" DockPanel.Dock="Right" Content="Light theme" Click="Theme_Click" MinHeight="32"/>
+        <Button x:Name="OpenEditButton" DockPanel.Dock="Right" Content="Open edit…" Click="OpenEdit_Click" MinHeight="32" Margin="0,0,8,0"
+                ToolTip="Inspect a completed PodEdit run from its run_manifest.json"/>
+        <Border Width="40" Height="40" Background="{DynamicResource AccentBrush}" CornerRadius="5" Margin="0,0,13,0" DockPanel.Dock="Left">
+          <Path Data="M0,0 L7,0 7,13 0,18 Z M10,3 L17,0 17,10 10,15 Z" Fill="{DynamicResource AccentTextBrush}" Width="21" Height="22" Stretch="Fill" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+        </Border>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="PodEdit" FontSize="27" FontWeight="Bold" />
+          <Border Margin="17,5" Width="1" Background="{DynamicResource StrokeBrush}"/>
+          <TextBlock Text="Multicam   /   Review workspace" Foreground="{DynamicResource MutedBrush}" FontSize="13" VerticalAlignment="Center"/>
         </StackPanel>
-        <TextBox Grid.Row="1" x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True"
-                 VerticalScrollBarVisibility="Auto" Background="{DynamicResource LogBrush}" Foreground="{DynamicResource LogForegroundBrush}"
-                 BorderThickness="0" FontFamily="Consolas" FontSize="12" Padding="10" />
-      </Grid>
-    </Border>
+      </DockPanel>
 
-    <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-      <Button x:Name="ShowTimelineButton" Content="Show timeline" Click="ShowTimeline_Click" IsEnabled="False" />
-      <Button x:Name="PlayPreviewButton" Content="Play preview" Click="PlayPreview_Click" IsEnabled="False" />
-      <Button x:Name="ThemeButton" Content="Light theme" Click="Theme_Click" />
-      <Button Content="Swap cameras" Click="SwapCameras_Click" />
-      <Button x:Name="OpenOutputButton" Content="Open output" Click="OpenOutput_Click" IsEnabled="False" />
-      <Button x:Name="PreflightButton" Content="Check setup" Click="Preflight_Click" />
-      <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsEnabled="False" />
-      <Button x:Name="StartButton" Content="Start edit" Click="Start_Click" Background="{StaticResource AccentBrush}" />
-    </StackPanel>
-  </Grid>
+      <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="321"/>
+          <ColumnDefinition Width="12"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource StrokeBrush}"
+                BorderThickness="1" CornerRadius="5">
+          <Grid Margin="20">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <StackPanel Margin="0,0,0,13">
+              <DockPanel>
+                <Button x:Name="SwapButton" DockPanel.Dock="Right" Content="Swap cameras" Click="SwapCameras_Click"
+                        MinHeight="30" Padding="10,5" Margin="8,0,0,0"/>
+                <TextBlock Text="Media" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock Text="Drop a recording on each monitor to begin." Style="{StaticResource FieldDetail}"/>
+            </StackPanel>
+            <ScrollViewer Grid.Row="1" x:Name="EditableSetup"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Margin="0,0,5,10">
+                <Grid Margin="0,0,0,7">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <TextBlock Text="A   /   Master audio" Style="{StaticResource FieldLabel}" Margin="0"/>
+                  <TextBlock Grid.Column="1" x:Name="Camera1Filename" TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="8,0,0,0"
+                             VerticalAlignment="Center" TextAlignment="Right"/>
+                </Grid>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBox LostKeyboardFocus="PathBlur" Loaded="PathBlur" TextChanged="PathBlur" x:Name="Camera1Box" Height="38" AutomationProperties.Name="Camera 1 video path"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                  <Button Grid.Column="1" Content="Browse…" Click="BrowseCamera1_Click" Margin="7,0,0,0"
+                          AutomationProperties.Name="Browse for camera 1 video"/>
+                </Grid>
+                <TextBlock x:Name="Camera1Info" Style="{StaticResource SourceDetails}"/>
+
+                <Grid Margin="0,12,0,7">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <TextBlock Text="B   /   Alternate" Style="{StaticResource FieldLabel}" Margin="0"/>
+                  <TextBlock Grid.Column="1" x:Name="Camera2Filename" TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="8,0,0,0"
+                             VerticalAlignment="Center" TextAlignment="Right"/>
+                </Grid>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBox LostKeyboardFocus="PathBlur" Loaded="PathBlur" TextChanged="PathBlur" x:Name="Camera2Box" Height="38" AutomationProperties.Name="Camera 2 video path"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                  <Button Grid.Column="1" Content="Browse…" Click="BrowseCamera2_Click" Margin="7,0,0,0"
+                          AutomationProperties.Name="Browse for camera 2 video"/>
+                </Grid>
+                <TextBlock x:Name="Camera2Info" Style="{StaticResource SourceDetails}"/>
+                <Border BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,15,0,12"/>
+                <TextBlock Text="Output folder" Style="{StaticResource FieldLabel}"/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBox LostKeyboardFocus="PathBlur" Loaded="PathBlur" TextChanged="PathBlur" x:Name="OutputBox" Height="38" AutomationProperties.Name="Output folder path"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                  <Button Grid.Column="1" Content="Browse…" Click="BrowseOutput_Click" Margin="7,0,0,0"
+                          AutomationProperties.Name="Browse for output folder"/>
+                </Grid>
+                <Grid Margin="0,15,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.4*"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,11,0">
+                    <TextBlock Text="Minutes to edit" Style="{StaticResource FieldLabel}"/>
+                    <TextBox x:Name="MinutesBox" Text="25" Height="38" AutomationProperties.Name="Episode duration in minutes"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1">
+                    <TextBlock Text="Cut pacing" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox x:Name="ProfileBox" SelectedIndex="1" Height="38" AutomationProperties.Name="Cut pacing">
+                      <ComboBoxItem Content="Conservative"/>
+                      <ComboBoxItem Content="Balanced"/>
+                      <ComboBoxItem Content="Responsive"/>
+                    </ComboBox>
+                  </StackPanel>
+                </Grid>
+                <CheckBox x:Name="PreviewCheckBox" Content="Render preview and cut review"
+                          Foreground="{DynamicResource ForegroundBrush}" IsChecked="False" Margin="0,16,0,0"
+                          ToolTip="Exports a short preview and a reel of cuts. Rendering adds processing time."/>
+              </StackPanel>
+            </ScrollViewer>
+            <Grid Grid.Row="2" Margin="0,17,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="1.1*"/></Grid.ColumnDefinitions>
+              <Button x:Name="PreflightButton" Content="Check setup" Padding="5,7" Click="Preflight_Click"/>
+              <Button x:Name="CancelButton" Grid.Column="1" Content="Cancel" Click="Cancel_Click"
+                      IsEnabled="False" Margin="7,0"/>
+              <Button x:Name="StartButton" Grid.Column="2" Content="Start edit" Click="Start_Click"
+                      Background="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                      Foreground="{DynamicResource AccentTextBrush}"/>
+            </Grid>
+          </Grid>
+        </Border>
+
+        <Grid Grid.Column="2">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1" CornerRadius="5" Padding="16,12">
+            <StackPanel>
+              <DockPanel Margin="0,0,0,10">
+                <TextBlock x:Name="TimingText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal"><TextBlock Text="Angle viewer" FontSize="17" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="MonitorPosition" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" FontFamily="Consolas" FontWeight="Bold" FontSize="14"/>
+                </StackPanel>
+              </DockPanel>
+              <UniformGrid x:Name="MonitorPair" Columns="2" Rows="1" Height="158">
+                <Border Margin="0,0,4,0" CornerRadius="5" Background="#101116" ClipToBounds="True"
+                        x:Name="Screen1" BorderThickness="2" BorderBrush="Transparent" AllowDrop="True" Tag="1" PreviewDrop="MonitorDrop">
+                  <Grid>
+                    <StackPanel VerticalAlignment="Center">
+                    <Path Data="M0,0 H36 V24 H0 Z M13,12 H23 M18,7 V17" Stroke="#FFC367" StrokeThickness="1.6" Margin="0,0,0,9" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="MonitorHint1" Text="Drop Camera 1 here" Foreground="#BCC1CE" HorizontalAlignment="Center" VerticalAlignment="Center"/></StackPanel>
+                    <Image x:Name="Monitor1" Stretch="Uniform" AutomationProperties.Name="Camera 1 reference frame"/>
+                    <Border Background="#DD171920" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Padding="6,3">
+                      <TextBlock x:Name="AngleLabelA" Text="A   MASTER" FontFamily="Consolas" FontSize="11" Foreground="#FFC367"/>
+                    </Border>
+                  </Grid>
+                </Border>
+                <Border Margin="4,0,0,0" CornerRadius="5" Background="#101116" ClipToBounds="True"
+                        x:Name="Screen2" BorderThickness="2" BorderBrush="Transparent" AllowDrop="True" Tag="2" PreviewDrop="MonitorDrop">
+                  <Grid>
+                    <StackPanel VerticalAlignment="Center">
+                    <Path Data="M0,0 H36 V24 H0 Z M13,12 H23 M18,7 V17" Stroke="#58D3CA" StrokeThickness="1.6" Margin="0,0,0,9" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="MonitorHint2" Text="Drop Camera 2 here" Foreground="#BCC1CE" HorizontalAlignment="Center" VerticalAlignment="Center"/></StackPanel>
+                    <Image x:Name="Monitor2" Stretch="Uniform" AutomationProperties.Name="Camera 2 reference frame"/>
+                    <Border Background="#DD171920" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Padding="6,3">
+                      <TextBlock x:Name="AngleLabelB" Text="B   ANGLE" FontFamily="Consolas" FontSize="11" Foreground="#58D3CA"/>
+                    </Border>
+                  </Grid>
+                </Border>
+              </UniformGrid>
+              <TextBlock x:Name="StatusText" Text="Ready" Margin="0,12,0,4" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+              <ProgressBar x:Name="Progress" Height="4" Minimum="0" Maximum="1" AutomationProperties.Name="Edit progress"/>
+            </StackPanel>
+          </Border>
+          <Border Grid.Row="1" Margin="0,10" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1" CornerRadius="5" Padding="16,12">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+              <DockPanel>
+                <Button x:Name="NextShot" DockPanel.Dock="Right" Click="StepShot" IsEnabled="False" Content="Next  ›" MinHeight="28" Padding="10,3" Margin="5,0,0,0" AutomationProperties.Name="Next shot"/>
+                <Button x:Name="PreviousShot" DockPanel.Dock="Right" Click="StepShot" IsEnabled="False" Content="‹  Previous" MinHeight="28" Padding="10,3" Margin="12,0,0,0" AutomationProperties.Name="Previous shot"/>
+                <Button x:Name="LogToggle" DockPanel.Dock="Right" Content="Processing log" MinHeight="28" Padding="9,3" Click="ToggleLog_Click"/>
+                <TextBlock x:Name="WorkspaceTitle" Text="Edit timeline" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock x:Name="SequenceInfo" Text="Select a shot to compare both angles." Grid.Row="1" Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,8"/>
+              <Grid Grid.Row="2" x:Name="EmptyTimeline">
+                <Border Background="{DynamicResource FieldBrush}" CornerRadius="5"/>
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <Path Data="M0,0 H39 V9 H0 Z M66,0 H103 V9 H66 Z M119,0 H145 V9 H119 Z" Fill="#FFC367"/>
+                  <Path Data="M39,0 H66 V9 H39 Z M103,0 H119 V9 H103 Z" Fill="#58D3CA" Margin="39,4,0,10"/>
+                  <TextBlock Text="Your cuts will appear here" HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="15"/>
+                  <TextBlock Text="Start an edit or open a saved timeline." HorizontalAlignment="Center" Style="{StaticResource FieldDetail}"/>
+                </StackPanel>
+              </Grid>
+              <Grid x:Name="SequencePane" Grid.Row="2" Visibility="Collapsed">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <StackPanel Margin="0,4,0,7">
+                  <Canvas x:Name="Ruler" Height="20" Margin="25,0,0,0" SizeChanged="TimelineResized"/>
+                  <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="25"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
+                  <TextBlock Text="A" Foreground="{DynamicResource MutedBrush}"/><TextBlock Text="B" Grid.Row="1" Foreground="{DynamicResource MutedBrush}"/>
+                  <Grid x:Name="TrackA" Background="{DynamicResource FieldBrush}" Grid.Column="1" Margin="0,0,0,3"/>
+                  <Grid x:Name="TrackB" Background="{DynamicResource FieldBrush}" Grid.Column="1" Grid.Row="1" Margin="0,0,0,3"/>
+                  <Canvas x:Name="PlayheadLayer" Grid.Column="1" Grid.RowSpan="2" IsHitTestVisible="False" SizeChanged="TimelineResized">
+                    <Rectangle x:Name="Playhead" Width="2" Height="41" Fill="#FF6554" Visibility="Hidden"/>
+                  </Canvas>
+                </Grid></StackPanel>
+                <Grid Grid.Row="1" Margin="12,4,0,5" TextBlock.Foreground="{DynamicResource MutedBrush}" TextBlock.FontSize="11">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="118"/><ColumnDefinition Width="85"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <TextBlock Text="SHOT"/><TextBlock Grid.Column="1" Text="START"/><TextBlock Grid.Column="2" Text="ANGLE"/><TextBlock Grid.Column="3" Text="DURATION"/>
+                </Grid>
+                <ListBox Grid.Row="2" x:Name="CutList" SelectionChanged="SelectShot" Background="{DynamicResource FieldBrush}" Foreground="{DynamicResource ForegroundBrush}"
+                         BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Shot times and camera assignments"
+                         FontFamily="Consolas" FontSize="13">
+                  <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                      <Setter Property="Template"><Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                          <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="2,0,0,0" Padding="9,6,5,6"><ContentPresenter/></Border>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource HoverBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Setter.Value></Setter>
+                    </Style>
+                  </ListBox.ItemContainerStyle>
+                  <ListBox.ItemTemplate><DataTemplate>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="118"/><ColumnDefinition Width="85"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Number}" Foreground="{DynamicResource MutedBrush}"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Start}"/>
+                      <TextBlock Grid.Column="2" Text="{Binding Angle}"/>
+                      <TextBlock Grid.Column="3" Text="{Binding Length}"/>
+                    </Grid>
+                  </DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
+              </Grid>
+              <TextBox x:Name="LogBox" Grid.Row="2" Visibility="Collapsed" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                       VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Processing log"
+                       Background="{DynamicResource LogBrush}" Foreground="{DynamicResource LogForegroundBrush}" FontFamily="Consolas" FontSize="12"/>
+            </Grid>
+          </Border>
+
+          <Border Grid.Row="2" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource StrokeBrush}"
+                  BorderThickness="1" CornerRadius="5" Padding="16,12">
+            <StackPanel>
+              <TextBlock Text="Export &amp; review" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,11"/>
+              <WrapPanel>
+                <Button x:Name="ShowTimelineButton" Content="Show XML in folder" Click="ShowTimeline_Click" IsEnabled="False"/>
+                <Button x:Name="PlayPreviewButton" Content="Play preview" Click="PlayPreview_Click"
+                        IsEnabled="False" Margin="8,0,0,0"/>
+                <Button x:Name="ReviewButton" Content="Cut reel" Click="Review_Click" IsEnabled="False" Margin="8,0,0,0"/>
+                <Button x:Name="OpenOutputButton" Content="Output folder" Click="OpenOutput_Click"
+                        IsEnabled="False" Margin="8,0,0,0"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
 </Window>

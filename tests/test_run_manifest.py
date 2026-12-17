@@ -42,3 +42,20 @@ class RunManifestTests(unittest.TestCase):
         self.assertEqual(manifest["metrics"]["real_time_factor"], 0.025)
         self.assertIsNone(manifest["outputs"]["preview"])
         self.assertTrue(manifest["outputs"]["xml"].endswith("podedit_timeline.xml"))
+
+    def test_one_shot_preview_does_not_announce_a_missing_review_reel(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            layout = RunLayout.create(temporary)
+            layout.switch_review.touch()  # A reel left over from an earlier edit.
+            manifest = build_manifest(
+                _request(layout.root, no_preview=False), layout,
+                inputs={}, sync={}, diarization_diagnostics={}, speaker_to_camera={"A": 1},
+                mapping_diagnostics={}, editorial_diagnostics={}, reaction_diagnostics={},
+                cut_report_summary={}, segment_validation={"valid": True}, xml_validation={"valid": True},
+                runtime_seconds=3.0, stage_seconds={}, duration_seconds=120.0,
+                segments=[{"duration": 120}], camera_screen_time_seconds={1: 120.0},
+                rendered_previews={"preview": str(layout.preview)},
+            )
+        self.assertEqual(manifest["outputs"]["preview"], str(layout.preview.resolve()))
+        self.assertIsNone(manifest["outputs"]["switch_review"])
+        self.assertIsNone(manifest["outputs"]["priority_review"])

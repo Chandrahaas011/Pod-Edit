@@ -4,6 +4,49 @@ import time
 from pathlib import Path
 import tempfile
 import math
+from fractions import Fraction
+
+from pipeline.timeline import frame_number
+
+
+def _native_rate(path):
+    import cv2
+    stream = cv2.VideoCapture(str(path))
+    try:
+        return stream.get(cv2.CAP_PROP_FPS)
+    finally:
+        stream.release()
+
+
+def _picture_clock(rate, seconds):
+    """Return seek time and FFmpeg filters for a zero-origin CFR source."""
+    if not math.isfinite(rate) or rate <= 0:
+        raise ValueError("A positive native frame rate is required for preview rendering")
+    native = Fraction(rate).limit_denominator(100000)
+    a, c = native.numerator, native.denominator
+    # Seek between adjacent timestamps, away from FFmpeg's microsecond
+    # rounding boundary. On zero-origin CFR the first retained sample is m.
+    ticks = Fraction(round(seconds * 30, 9)).limit_denominator(1000000)
+    m = max(0, math.floor(ticks * native / 30) - 1)
+    seek = max(0.0, (m - 0.5) * c / a)
+    # Cancel the potentially large start coordinate before filter evaluation.
+    # Original ordinal m+N owns the midpoint iff it is even.
+    residual = (2 * m - 1) * 15 * c - ticks * a
+    shift = residual.numerator
+    den = residual.denominator
+    boundary = f"((N*{30*c*den}{shift:+d})/{a*den})"
+    odd = f"mod(N+{m % 2},2)"
+    return seek, ("setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=1,"
+                  f"settb=1/30,setpts='ceil({boundary})+eq({boundary},floor({boundary}))*{odd}',"
+                  "fps=30:start_time=0")
+
+
+def _video_piece(cmd, src, rate, start, duration, frames, index):
+    seek, clock = _picture_clock(rate, start)
+    span = start - seek + duration + 1
+    cmd += ["-ss", f"{seek:.9f}", "-t", f"{span:.9f}", "-i", src]
+    return (f"[{index}:v]{clock},scale=854:480,setsar=1,format=yuv420p,"
+            f"trim=end_frame={frames},setpts=N/(30*TB)")
 
 
 def _pick_window(segments, window_seconds):
@@ -19,14 +62,7 @@ def _pick_window(segments, window_seconds):
 
 def render_preview(segments, cam1_path, cam2_path, audio_path, sync_offset_seconds,
                    output_path, window_start=None, window_seconds=60.0):
-    """Renders a short MP4 of the actual edit using ffmpeg — same segment
-    list, same sync math as the XML, but zero dependence on how an NLE
-    interprets the XML.
-
-    If this preview has correct lip-sync and sensible cuts, the edit decisions
-    and sync offset are right; any remaining problem in DaVinci Resolve is an
-    XML-interpretation issue. This is the isolation test the project lacked.
-    """
+    """Render the edit independently of any timeline importer."""
     print("  ┌─ PREVIEW RENDER — ffmpeg ground-truth check")
 
     if window_start is None:
@@ -51,25 +87,31 @@ def render_preview(segments, cam1_path, cam2_path, audio_path, sync_offset_secon
 
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     filters = []
+    rates = {src: _native_rate(src) for src in {cam1_path, cam2_path}}
     for i, part in enumerate(parts):
-        if part["camera"] == 1:
-            source_seconds = part["timeline_start"]
-            src = cam1_path
-        else:
-            source_seconds = max(0.0, part["timeline_start"] - sync_offset_seconds)
-            src = cam2_path
-        cmd += ["-ss", f"{source_seconds:.3f}", "-t", f"{part['duration']:.3f}", "-i", src]
-        # Normalize every part to a common format so concat is legal.
-        filters.append(f"[{i}:v]fps=30,scale=854:480,setsar=1,format=yuv420p[v{i}]")
+        src = cam1_path if part["camera"] == 1 else cam2_path
+        left = frame_number(part["timeline_start"] - window_start, 30)
+        right = frame_number(part["timeline_start"] + part["duration"] - window_start, 30)
+        if right <= left:
+            continue
+        index = len(filters)
+        # Anchor the sample to the actual output position in the window.
+        source_seconds = max(0.0, window_start + left / 30 -
+                             (sync_offset_seconds if part["camera"] == 2 else 0))
+        video = _video_piece(cmd, src, rates[src], source_seconds, part["duration"],
+                             right - left, index)
+        filters.append(f"{video}[v{index}]")
         print(f"  │ part {i:2d}         : cam{part['camera']}  timeline {part['timeline_start']:8.2f}s  "
               f"source {source_seconds:8.2f}s  dur {part['duration']:6.2f}s")
 
     # Master audio: continuous camera-1 audio for the window.
-    audio_index = len(parts)
+    audio_index = len(filters)
+    if not audio_index:
+        return None
     cmd += ["-ss", f"{window_start:.3f}", "-t", f"{window_seconds:.3f}", "-i", audio_path]
 
-    concat_inputs = "".join(f"[v{i}]" for i in range(len(parts)))
-    filters.append(f"{concat_inputs}concat=n={len(parts)}:v=1:a=0[vout]")
+    concat_inputs = "".join(f"[v{i}]" for i in range(audio_index))
+    filters.append(f"{concat_inputs}concat=n={audio_index}:v=1:a=0,settb=1/30,setpts=N[vout]")
     cmd += [
         "-filter_complex", ";".join(filters),
         "-map", "[vout]", "-map", f"{audio_index}:a",
@@ -183,30 +225,43 @@ def _render_switch_review_batch(segments, cam1_path, cam2_path, audio_path,
 
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     filters = []
+    rates = {src: _native_rate(src) for src in {cam1_path, cam2_path}}
     elapsed = 0.0
-    for index, part in enumerate(parts):
-        frames = round((elapsed + part["duration"]) * 30) - round(elapsed * 30)
-        elapsed += part["duration"]
-        source_start = (part["timeline_start"] if part["camera"] == 1
-                        else max(0.0, part["timeline_start"] - sync_offset_seconds))
+    window_offsets = []
+    for start, end in windows:
+        window_offsets.append(elapsed)
+        elapsed += end - start
+    for part in parts:
+        window = part["window"]
+        origin = windows[window][0] - window_offsets[window]
+        left = frame_number(part["timeline_start"] - origin, 30)
+        right = frame_number(part["timeline_start"] + part["duration"] - origin, 30)
+        frames = right - left
+        if frames <= 0:
+            continue
+        index = len(filters)
+        source_start = max(0.0, origin + left / 30 -
+                           (sync_offset_seconds if part["camera"] == 2 else 0))
         source = cam1_path if part["camera"] == 1 else cam2_path
-        cmd += ["-ss", f"{source_start:.3f}", "-t", f"{part['duration']:.3f}", "-i", source]
+        video = _video_piece(cmd, source, rates[source], source_start,
+                             part["duration"], frames, index)
         cut = cut_records[part["window"]]
         label = (f"CUT {cut['number']:02d} of {len(segments) - 1:02d}   "
                  f"T {cut['time']:.3f}s   C{cut['from_camera']} to C{cut['to_camera']}")
         filters.append(
-            f"[{index}:v]fps=30,scale=854:480,setsar=1,format=yuv420p,"
-            f"tpad=stop_mode=clone:stop_duration=1,trim=end_frame={frames},setpts=N/(30*TB),"
+            f"{video},"
             f"drawtext=text='{label}':fontcolor=white:fontsize=22:box=1:"
             f"boxcolor=black@0.68:boxborderw=8:x=18:y=18[v{index}]")
-    audio_index = len(parts)
+    audio_index = len(filters)
+    if not audio_index:
+        return None
     cmd += ["-i", audio_path]
     for index, (start, end) in enumerate(windows):
         filters.append(f"[{audio_index}:a]atrim=start={start:.3f}:end={end:.3f},"
                        f"asetpts=PTS-STARTPTS[a{index}]")
-    video_inputs = "".join(f"[v{index}]" for index in range(len(parts)))
+    video_inputs = "".join(f"[v{index}]" for index in range(audio_index))
     audio_inputs = "".join(f"[a{index}]" for index in range(len(windows)))
-    filters.append(f"{video_inputs}concat=n={len(parts)}:v=1:a=0[vout]")
+    filters.append(f"{video_inputs}concat=n={audio_index}:v=1:a=0,settb=1/30,setpts=N[vout]")
     filters.append(f"{audio_inputs}concat=n={len(windows)}:v=0:a=1[aout]")
     cmd += ["-filter_complex", ";".join(filters), "-map", "[vout]", "-map", "[aout]",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",

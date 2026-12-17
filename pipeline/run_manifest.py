@@ -29,10 +29,17 @@ def build_manifest(
     duration_seconds: float,
     segments: list[dict[str, Any]],
     camera_screen_time_seconds: dict[int, float],
+    rendered_previews: dict[str, str | None] | None = None,
 ) -> dict[str, Any]:
     """Return the schema-v2 manifest without writing or probing files."""
     durations = sorted(segment["duration"] for segment in segments)
     measured_stage_seconds = sum(float(seconds) for seconds in stage_seconds.values())
+    preview_paths = dict.fromkeys(("preview", "switch_review", "priority_review"))
+    if rendered_previews and not request.no_preview:
+        for kind in preview_paths:
+            path = rendered_previews.get(kind)
+            if path:
+                preview_paths[kind] = str(Path(path).resolve())
     return {
         "schema_version": 2,
         "podedit_version": "1.5",
@@ -79,10 +86,7 @@ def build_manifest(
             "xml": str(layout.timeline_xml.resolve()),
             "camera1_audio": str(layout.camera1_audio.resolve()),
             "camera2_audio": str(layout.camera2_audio.resolve()),
-            "preview": None if request.no_preview else str(layout.preview.resolve()),
-            "switch_review": None if request.no_preview else str(layout.switch_review.resolve()),
-            "priority_review": (None if request.no_preview or not layout.priority_review.exists()
-                                else str(layout.priority_review.resolve())),
+            **preview_paths,
             "cut_report_json": str(layout.cut_report_json.resolve()),
             "cut_report_csv": str(layout.cut_report_csv.resolve()),
         },

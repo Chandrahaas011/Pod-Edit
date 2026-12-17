@@ -1,8 +1,14 @@
 # PodEdit Desktop
 
-This is the Milestone 3 native Windows thin client. It owns presentation and
+The desktop app is a Windows WPF client. It owns presentation and
 job control only; all media analysis and editing remain in `worker.py` and the
 Python `pipeline/` package.
+
+## Opening the editor
+
+Build the client below from the repository root. Install the [engine dependencies](../README.md) first and keep FFmpeg and ffprobe on PATH.
+
+Click a track segment or a shot row to inspect both source cameras at the selected cut. Drop an individual recording on its monitor to assign it to that angle. **Open edit** loads a completed run from its `run_manifest.json`. The output-folder button reveals the completed run, and the editable output path is available for a subsequent job.
 
 ## Development build
 
@@ -47,3 +53,7 @@ Job and event JSON files are kept under the selected output folder's
 The development client atomically remembers the last non-secret UI selections
 in the repository-local ignored `.desktop_state/last-job.json`. A packaged build
 will move this state to its per-user application-data directory.
+
+## Camera review
+
+The worker flags multi-speaker edits whose camera assignment relied on the audio-dominance fallback. The desktop completion message points to camera review while keeping the timeline and any produced preview available.

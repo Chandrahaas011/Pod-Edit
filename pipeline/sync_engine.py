@@ -39,9 +39,11 @@ def estimate_offset(
 
     # Normalize amplitudes so one hot mic doesn't dominate the correlation.
     for arr, name in ((audio1, "cam1"), (audio2, "cam2")):
+        if not arr.size or not np.isfinite(arr).all() or np.min(arr) == np.max(arr):
+            raise ValueError(f"Cannot synchronize {name}: its audio window has no usable variation. "
+                             "Check the audio tracks or supply --sync-offset.")
         peak = np.max(np.abs(arr))
-        if peak > 0:
-            arr /= peak
+        arr /= peak
         print(f"  │ normalization   : {name} peak {peak:.4f} -> 1.0")
 
     corr = signal.correlate(audio1, audio2, mode="full", method="fft")
@@ -63,7 +65,7 @@ def estimate_offset(
 
     # Confidence: how much the peak stands out above the correlation noise floor.
     noise_floor = float(np.median(np.abs(corr_win)))
-    confidence = peak_value / noise_floor if noise_floor > 0 else float("inf")
+    confidence = peak_value / max(noise_floor, float(np.finfo(corr_win.dtype).eps))
 
     direction = "cam2 started BEFORE cam1" if offset_seconds < 0 else "cam2 started AFTER cam1"
     print(f"  │ best lag        : {best_lag} samples")
